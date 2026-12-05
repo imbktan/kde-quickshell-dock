@@ -170,6 +170,26 @@ PanelWindow {
         onTriggered: dock.launchShown = false
     }
 
+    // ---- stats panel ------------------------------------------------------
+
+    // A card floating above the dock, centred over it and clear of the
+    // headroom, where the tooltip, the new-instance button and the magnified
+    // icons go. It's display only: outside the input mask, so the pointer
+    // goes straight through to whatever is underneath, and hovering it
+    // neither keeps the dock out nor does anything else.
+    readonly property bool statsActive: Config.statsPanel
+    readonly property int statsCardHeight: statsContent.implicitHeight
+
+    // A floating card has no screen edge to tuck behind, so instead of sliding
+    // off with the dock it fades out with a short drop. Both ride the dock's
+    // own slide rather than animating separately.
+    readonly property real statsDrop: slideProgress * 16
+
+    // The process scan behind the panel runs only while some screen shows it.
+    readonly property bool statsShown: statsActive && revealed
+    onStatsShownChanged: SystemStats.viewers += statsShown ? 1 : -1
+    Component.onDestruction: if (statsShown) SystemStats.viewers--;
+
     Timer {
         id: graceTimer
         interval: Config.revealGrace
@@ -187,9 +207,11 @@ PanelWindow {
     margins.bottom: 0
 
     // The corners hang off either side of the plate, so the window has to be
-    // wide enough to draw them; the plate itself stays centred within it.
-    implicitWidth: plateWidth + cornerSize * 2
+    // wide enough to draw them -- or for the stats panel, if that's wider. The
+    // plate and the panel both stay centred within it.
+    implicitWidth: Math.max(plateWidth + cornerSize * 2, statsActive ? Config.statsWidth : 0)
     implicitHeight: plateHeight + headroom + gap
+        + (statsActive ? statsCardHeight + Config.statsGap : 0)
 
     color: "transparent"
     exclusiveZone: !Config.reserveSpace ? 0
@@ -272,7 +294,10 @@ PanelWindow {
         function onReadyChanged() { dock.syncModel(); }
     }
 
-    Component.onCompleted: syncModel()
+    Component.onCompleted: {
+        syncModel();
+        if (statsShown) SystemStats.viewers++;
+    }
 
     ListModel { id: orderModel }
 
@@ -500,6 +525,28 @@ PanelWindow {
                     }
                 }
             }
+        }
+    }
+
+    // ---- stats panel ------------------------------------------------------
+
+    Rectangle {
+        visible: dock.statsActive && opacity > 0
+        x: Math.round((dock.width - width) / 2)
+        y: dock.statsDrop
+        width: Config.statsWidth
+        height: dock.statsCardHeight
+
+        opacity: 1 - dock.slideProgress
+
+        radius: Config.radius
+        color: Config.statsBackground
+        border.color: Config.border
+        border.width: Config.borderWidth
+
+        StatsPanel {
+            id: statsContent
+            anchors.fill: parent
         }
     }
 

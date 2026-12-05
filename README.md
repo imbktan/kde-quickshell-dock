@@ -24,6 +24,10 @@ whatever order you like.
   open window, clicking one raises its windows instead of starting a second
   copy, and a **+** button above the icon opens another window when you do want
   one (see [Running applications](#running-applications)).
+- **System stats** on a card floating above the dock: what the machine is
+  and runs, CPU, memory, swap and disk as rings, Wi-Fi and disk traffic, temperatures, fans and SSD life, and
+  the top apps by CPU and by memory with their icons (see
+  [Stats panel](#stats-panel)).
 - Picks up favourite changes live — favourite something in Kickoff and it
   appears without a restart.
 - Resolves icons through a fallback chain, so absolute-path and
@@ -100,6 +104,18 @@ magnification, and:
 | `indicatorBackground` | The badge's backing; `"transparent"` gives bare dots |
 | `newInstanceButton` | Show the **+** button above a running app's icon |
 | `newInstanceSize` / `newInstanceGap` | Button diameter, and its distance from the dock plate |
+| `statsPanel` | Show the stats panel above the dock |
+| `statsWidth` / `statsSideWidth` | Panel width, and how much of it the sidebar takes |
+| `statsGap` | Space between the panel and the headroom above the dock |
+| `statsFontSize` | Panel text size; the percentages are drawn one size up, the icons two |
+| `statsBackgroundOpacity` | How solid the panel's card is, separately from the dock's `backgroundOpacity` |
+| `statsInterval` | How often readings are taken, in ms |
+| `statsHistory` | How many readings each history chart shows |
+| `statsDisk` | Mount point the disk ring shows |
+| `statsNetInterface` | Interface for the download/upload row; empty picks the first wireless one |
+| `statsTopCount` | How many processes each list shows |
+| `statsGroupProcesses` | Add up processes that share a name into one row |
+| `statsWarning` / `statsCritical` | Shares past which the rings turn amber, then red |
 
 Quickshell hot-reloads on save, so edits apply immediately.
 
@@ -215,6 +231,144 @@ Getting the pointer to it needs two more details:
 
 Hovering the button also counts as hovering the dock, or auto-hide would slide
 the whole thing away the moment you left the icon.
+
+## Stats panel
+
+A card floating above the dock, centred over it, in two columns. The
+sidebar on the left has what the machine is and how its hardware is faring:
+
+- **The machine**: its name, then OS, kernel, desktop, uptime, model and CPU.
+- **Sensors**: CPU and SSD temperature, how much of the SSD's rated life is
+  left, and each fan's speed. A thermometer turns amber when its part runs warm
+  and red near throttling (80/95 °C for a CPU, 60/70 °C for an NVMe drive); the
+  SSD's heart does the same with a fifth, then a tenth, of its life left.
+- **Battery**: the charge on the heading, then what it's doing ("2 h 15 min
+  left", "Charging · 40 min to full", "Plugged in, not charging"), the power
+  flowing while there is any, how much it holds against new with its charge
+  cycles, and a line for each wireless mouse, keyboard or headset that reports
+  a battery of its own. The heading's icon goes amber at a fifth left and red at
+  a tenth, but only while on battery. The section is left out on a machine with
+  no battery.
+
+The live readings fill the column beside it:
+
+- **CPU**, **memory**, **swap** and **disk** as rings in the style of System
+  Monitor's overview, each with its percentage large in the middle. Under CPU
+  is a small bar chart of the last `statsHistory` readings; under the other
+  three, used over total. Used memory is `MemTotal` minus
+  `MemAvailable`, the same sum `free` and System Monitor make, so reclaimable
+  cache doesn't count as used. Disk is the `statsDisk` mount, against used plus
+  available, which is the Use% `df` prints. The swap ring is left out when
+  there isn't any swap.
+- **Wi-Fi**: the network's name and signal, then **Download** and **Upload**
+  (over `statsNetInterface`, if set), each with its current rate and the same
+  kind of bar chart. The row is left out when there's no wireless interface.
+- **Disk activity**: **Read** and **Write** across every drive, laid out the
+  same way, with the total ever written to the SSD on the heading.
+- **Top CPU** and **Top memory**: the `statsTopCount` processes using the most
+  of each, with the icon of the app each belongs to.
+
+The charts' scales follow the recent peak, with a floor: 25% for CPU, so
+ordinary load has some shape without a few percent turning into a spike, and
+64 KiB/s for network and disk, so the trickle of background traffic on an
+idle connection doesn't look like a busy one.
+
+The rings turn amber past `statsWarning` and red past `statsCritical`. The
+percentage in the middle always says the same thing, so colour is never the
+only cue.
+
+A process only has its kernel name to offer (`chrome`, `code`, `slack`), so
+`IconResolver.forProcess` matches it against the installed apps from most to
+least certain: the desktop entry's id, its program's file name, its
+`StartupWMClass`, then the last part of a dotted, dashed or snap-style id
+(`org.kde.spectacle`, `google-chrome`, `discord_discord`). It doesn't match
+anywhere in the id, because Chrome's web-app shortcuts are all
+`chrome-<app>-Default` and `chrome` would land on one of those. Anything with no
+app — system daemons, kernel threads, command-line tools — gets a plain console
+glyph.
+
+Each heading carries a small line icon. They're SVG path data in
+[StatsPanel.qml](StatsPanel.qml) rather than icon-theme lookups, since a theme
+may not have them (with `QT_QPA_PLATFORMTHEME=gtk3` it's the GTK theme being
+asked; see [Icons](#icons)) and would draw them in its own colours rather than
+the panel's (`statsIcon`).
+
+The panel isn't a window of its own. It lives in the dock's window, which grows
+tall enough to hold it, so it comes and goes with the dock. It sits above the
+dock's headroom rather than straight on the dock, because that space belongs to
+the tooltip, the **+** button and the magnified icons, and a card there would be
+underneath all three.
+
+It's **display only**. The card is left out of the input mask, so the pointer
+passes straight through it to whatever is underneath: hovering it doesn't keep
+the dock out, and clicks land on the window behind. Moving off the dock hides
+both, the same as if the panel weren't there.
+
+A floating card has no screen edge to tuck behind, so instead of sliding down
+with the dock it fades out with a short drop. Both are driven off the dock's
+own `slideProgress` rather than an animation of their own.
+
+### Where the numbers come from
+
+Almost everything is read straight from the kernel, and the rest from services
+a Plasma desktop already runs, so there's nothing extra to install.
+
+- CPU, memory, network and disk traffic come from `/proc/stat`,
+  `/proc/meminfo`, `/proc/net/dev`, `/proc/net/wireless` and `/proc/diskstats`,
+  every `statsInterval`. They're small files, cheap enough to keep reading while
+  the dock is hidden. CPU usage and transfer rates are differences between two
+  readings, so that keeps the figures current for the moment the panel comes
+  out, and the charts' history unbroken.
+- The Wi-Fi interface is the first one named `wl…` (`wlp0s20f3`, `wlan0`),
+  which is how systemd names wireless devices. Signal is its link quality out
+  of 70, the scale most drivers use. The network's name isn't something the
+  kernel knows, so it comes from NetworkManager (`nmcli`), out of the scan
+  results it already has rather than a fresh scan.
+- Disk traffic counts whole drives only. Partitions would count everything a
+  second time, and loop, zram and device-mapper devices a third.
+- Temperatures and fans come from `/sys/class/hwmon`, found by driver name each
+  time, since the numbering changes between boots: `coretemp` (or `k10temp` on
+  AMD) for the CPU package, `nvme` for the SSD, and any driver with fans except
+  the generic ACPI one, which mostly reports 0 beside the real readings.
+- Batteries come from `/sys/class/power_supply`, which lists mains adapters,
+  the system's batteries, and battery-powered devices (marked with scope
+  `Device`). Some batteries report energy (µWh) and others charge (µAh) times
+  voltage, so both are handled; several system batteries are added together.
+  Time left is the energy still to go over the power flowing right now, so it
+  moves with the load.
+- SSD life and total writes come from the drive's own SMART log. `smartctl`
+  would need root, but UDisks hands the same log out without it (over D-Bus,
+  via `busctl`). NVMe drives only; for anything else the tile is left out.
+- The machine's facts are read once at startup, since none of them change
+  while it runs: the OS from `/etc/os-release`, the kernel and name from
+  `/proc/sys/kernel`, the model from DMI (Lenovo keeps the model's name in
+  `product_version` and a part number in `product_name`; everyone else the
+  other way round), the CPU from `/proc/cpuinfo` with the vendor, trademarks
+  and clock speed trimmed off, and the Plasma version from `plasmashell
+  --version`. Uptime comes from `/proc/uptime` every interval.
+- Disk usage and SMART are read on reveal and then every 30 s while the panel
+  is out, and so is the network's name. The sensors and batteries are read
+  every interval, but only while the panel is out.
+- The process lists come from scanning every `/proc/<pid>/stat` and `statm`.
+  That's the expensive part (several hundred files), so it **only runs while a
+  panel is on screen**. Per-process CPU needs two scans to compare, so revealing
+  takes one straight away and the next after one second, not a full interval.
+
+Three choices in the process lists are deliberate:
+
+- **CPU is a share of the whole machine**, not of one core the way `top` shows
+  it. A process maxing one thread on a 20-thread machine reads 5%, not 100%.
+  That puts the figures on the same scale as the CPU reading above them, so they
+  add up to it.
+- **Memory is resident minus shared**, which is how System Monitor counts it.
+  Plain RSS (`top`'s RES) counts every shared library again in every process.
+- **Processes are grouped by name** (`statsGroupProcesses`), so Chrome's or VS
+  Code's dozens of helpers add up to one row instead of filling the list. That's
+  also why resident-minus-shared matters: summing RSS over thirty Chrome
+  processes would count the shared parts thirty times.
+
+Names are the kernel's 15-character `comm`, so long ones get cut short
+(`Isolated Web Co` and the like).
 
 ## The dock outline
 
@@ -348,9 +502,11 @@ and its remembered position is discarded.
 | [shell.qml](shell.qml) | Entry point; one dock per screen |
 | [Dock.qml](Dock.qml) | The panel: layer-shell window, list, drag-reorder wiring, auto-hide, tooltip |
 | [DockIcon.qml](DockIcon.qml) | One cell's visuals — highlight, icon, hover zoom, running dots |
+| [StatsPanel.qml](StatsPanel.qml) | What's on the stats card — the four rings and the process lists |
+| [SystemStats.qml](SystemStats.qml) | The readings behind it, from `/proc` and `df` |
 | [Tasks.qml](Tasks.qml) | What's running, via Plasma's libtaskmanager; raise and new-instance |
 | [org.quickshell.dock.desktop](org.quickshell.dock.desktop) | Asks KWin for the restricted window-management interface |
-| [IconResolver.qml](IconResolver.qml) | Builds the icon fallback chain |
+| [IconResolver.qml](IconResolver.qml) | Builds the icon fallback chain, and finds the app a process belongs to |
 | [PlasmaFavorites.qml](PlasmaFavorites.qml) | Picks the favourites source and resolves entries |
 | [KAstatsFavorites.qml](KAstatsFavorites.qml) | Reads favourites from the KActivities database |
 | [DockOrder.qml](DockOrder.qml) | Persists and merges the drag order |

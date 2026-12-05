@@ -7,10 +7,10 @@ Singleton {
     id: root
 
     // ---- Geometry ----
-    readonly property int iconSize: 35          // icon pixel size
+    readonly property int iconSize: 55          // icon pixel size
     readonly property int cellPadding: 2        // padding around each icon inside its cell
-    readonly property int spacing: 2            // gap between cells
-    readonly property int dockPadding: 4        // padding inside the dock background
+    readonly property int spacing: 1            // gap between cells
+    readonly property int dockPadding: 0        // padding inside the dock background
     readonly property int bottomMargin: 0      // gap between dock and screen edge
     readonly property int radius: 15           // dock background corner radius
 
@@ -40,7 +40,7 @@ Singleton {
     // Slide the dock down until only a sliver is left, and bring it back when
     // the pointer reaches the bottom edge.
     readonly property bool autoHide: true
-    readonly property int peekHeight: 16         // strip left visible when hidden
+    readonly property int peekHeight: 12         // strip left visible when hidden
     // How solid that strip is. The dock fades to this as it slides away and
     // back to full strength as it returns. 0 makes it invisible while hidden,
     // which stays perfectly usable -- the pointer target doesn't fade with it.
@@ -92,6 +92,37 @@ Singleton {
     readonly property int newInstanceStroke: 2  // thickness of the "+"
     readonly property string newInstanceLabel: "New window"
 
+    // ---- Stats panel ----
+    // A card floating above the dock showing CPU, memory, swap and disk,
+    // Wi-Fi and disk traffic, temperatures and fans, and the processes using
+    // the most CPU and memory. It comes and goes with the dock, and only scans
+    // processes while it's on screen. Display only: the pointer passes
+    // straight through it.
+    readonly property bool statsPanel: true
+    readonly property int statsWidth: 870       // card width, sidebar included
+    // The sidebar on the left, with the machine's details and its sensors.
+    readonly property int statsSideWidth: 280
+    // Between the card and the headroom above the dock, which the tooltip
+    // and the new-instance button need to themselves.
+    readonly property int statsGap: 8
+    readonly property int statsPadding: 14      // inside the card
+    // Labels, details and process lists; the percentages are a size up and
+    // the heading icons two.
+    readonly property int statsFontSize: 16
+    readonly property int statsInterval: 2000   // ms between readings
+    readonly property int statsHistory: 30      // bars in each history chart; 30 at 2s is a minute
+    readonly property string statsDisk: "/"     // mount point the disk ring shows
+    // Interface for the download/upload row. Empty picks the first wireless
+    // one; name another (enp3s0, say) to watch wired traffic instead.
+    readonly property string statsNetInterface: ""
+    readonly property int statsTopCount: 5      // processes per list
+    // Add up processes that share a name -- every chrome or code helper into
+    // one row -- rather than listing each one separately.
+    readonly property bool statsGroupProcesses: true
+    // The rings turn amber, then red, past these shares.
+    readonly property real statsWarning: 0.75
+    readonly property real statsCritical: 0.9
+
     // ---- Appearance ----
     // Background colour and its opacity, kept separate so you can tune
     // translucency without hand-editing hex alpha.
@@ -120,4 +151,20 @@ Singleton {
     readonly property color newInstanceForeground: "#ffffff"
     readonly property color tooltipBackground: "#f01c1f26"
     readonly property color tooltipText: "#ffffff"
+    // Stats panel. Its card is more solid than the dock by default: it's full
+    // of small text, which windows showing through make hard to read.
+    readonly property real statsBackgroundOpacity: 0.95
+    readonly property color statsBackground: Qt.rgba(
+        backgroundColor.r, backgroundColor.g, backgroundColor.b, statsBackgroundOpacity)
+    // The accent fills the rings until a reading crosses statsWarning or
+    // statsCritical. The track is the same accent faded, so a ring reads as one
+    // ring that's partly full.
+    readonly property color statsAccent: "#3987e5"
+    readonly property color statsTrack: Qt.rgba(statsAccent.r, statsAccent.g, statsAccent.b, 0.25)
+    readonly property color statsWarningColor: "#fab219"
+    readonly property color statsCriticalColor: "#d03b3b"
+    readonly property color statsText: "#f0f1f4"            // values
+    readonly property color statsTextSecondary: "#c4c8d0"   // details and process names
+    readonly property color statsTextMuted: "#8b919c"       // labels and headings
+    readonly property color statsIcon: "#aeb4bf"            // heading icons
 }

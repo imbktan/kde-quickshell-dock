@@ -79,4 +79,76 @@ Singleton {
 
         return out;
     }
+
+    // ---- processes --------------------------------------------------------
+
+    // Desktop entries indexed by the names a running process might go by, so
+    // the stats panel can put an app's icon beside it. A process only has its
+    // kernel name to offer (chrome, code, slack), so matches are tried from
+    // most to least certain:
+    //
+    //   exact    the entry's id            code      -> code.desktop
+    //   exec     its program's file name   slack     -> Exec=/snap/bin/slack
+    //   wmClass  its StartupWMClass
+    //   suffix   the last part of a dotted, dashed or snap-style id:
+    //            spectacle -> org.kde.spectacle, chrome -> google-chrome,
+    //            discord -> discord_discord
+    //
+    // Matching anywhere in the id would be too loose: Chrome's web-app
+    // shortcuts are all chrome-<app>-Default, so "chrome" would land on one of
+    // those rather than on Chrome. Rebuilt whenever the application list
+    // changes, with a fresh cache of answers alongside.
+    readonly property var processIndex: {
+        const index = { exact: {}, exec: {}, wmClass: {}, suffix: {}, cache: {} };
+        const add = (map, key, entry) => { if (key && !(key in map)) map[key] = entry; };
+
+        // Hidden entries go last, so a visible app wins any name they share.
+        const entries = Array.from(DesktopEntries.applications.values)
+            .sort((a, b) => (a.noDisplay ? 1 : 0) - (b.noDisplay ? 1 : 0));
+
+        for (const entry of entries) {
+            const id = String(entry.id ?? "").toLowerCase();
+            add(index.exact, id, entry);
+
+            const cut = Math.max(id.lastIndexOf("."), id.lastIndexOf("-"), id.lastIndexOf("_"));
+            if (cut >= 0) add(index.suffix, id.slice(cut + 1), entry);
+
+            const program = root.program(entry);
+            if (root.launchers.indexOf(program) < 0) add(index.exec, program, entry);
+
+            add(index.wmClass, String(entry.startupClass ?? "").toLowerCase(), entry);
+        }
+
+        return index;
+    }
+
+    // Programs that start other programs. Every Flatpak app's command begins
+    // with "flatpak", so it says nothing about which app a process is.
+    readonly property var launchers: [
+        "env", "sh", "bash", "flatpak", "snap", "gtk-launch", "python", "python3", "java", "node"
+    ]
+
+    function program(entry) {
+        const command = Array.isArray(entry.command) && entry.command.length > 0
+            ? String(entry.command[0])
+            : String(entry.execString ?? "").trim().split(/\s+/)[0];
+        return command.slice(command.lastIndexOf("/") + 1).toLowerCase();
+    }
+
+    // An image source for the app a process belongs to, or "" when nothing
+    // matches -- system daemons, kernel threads, command-line tools.
+    function forProcess(name) {
+        const index = root.processIndex;
+        const key = String(name ?? "").toLowerCase();
+        if (key in index.cache) return index.cache[key];
+
+        const entry = index.exact[key] ?? index.exec[key]
+            ?? index.wmClass[key] ?? index.suffix[key] ?? null;
+
+        // With no entry the theme may still carry an icon by that name, as
+        // it does for some command-line tools.
+        const url = entry ? (root.candidates(entry)[0] ?? "") : root.themed(key);
+        index.cache[key] = url;
+        return url;
+    }
 }
