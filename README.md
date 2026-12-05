@@ -368,7 +368,10 @@ Three choices in the process lists are deliberate:
   processes would count the shared parts thirty times.
 
 Names are the kernel's 15-character `comm`, so long ones get cut short
-(`Isolated Web Co` and the like).
+(`Isolated Web Co` and the like). That name is really the main thread's, and
+Node calls its main thread `MainThread`, so every Node dev server, build and
+test run would be listed under it. `SystemStats.renamed` turns names like that
+back into the program's: `MainThread` shows as `node`.
 
 ## The dock outline
 

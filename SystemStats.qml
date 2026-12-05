@@ -652,6 +652,12 @@ Singleton {
     property var lastTicks: ({})
     property real lastTotal: 0
 
+    // Process names that say nothing about the program, and what to call it
+    // instead. The kernel's name for a process is its main thread's, and
+    // Node names its main thread "MainThread" -- so every dev server, build
+    // and test run would otherwise be listed under that.
+    readonly property var renamed: ({ "MainThread": "node" })
+
     function readProcesses(text) {
         const lines = text.split("\n");
 
@@ -678,7 +684,8 @@ Singleton {
             const tail = line.slice(close + 2).split(" ");        // stat fields from 3 (state) on
             if (head.length < 8 || tail.length < 20) continue;
 
-            const name = line.slice(open + 1, close);
+            const comm = line.slice(open + 1, close);
+            const name = root.renamed[comm] ?? comm;
             const id = head[7] + ":" + tail[19];                  // pid:starttime
             const spent = Number(tail[11]) + Number(tail[12]);    // utime + stime
             ticks[id] = spent;
