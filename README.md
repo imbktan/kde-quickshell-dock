@@ -237,7 +237,9 @@ the whole thing away the moment you left the icon.
 A card floating above the dock, centred over it, in two columns. The
 sidebar on the left has what the machine is and how its hardware is faring:
 
-- **The machine**: its name, then OS, kernel, desktop, uptime, model and CPU.
+- **The machine**: its name with the day, date and time (in the locale's own
+  format) and an analog clock beside it, then OS, kernel, desktop, uptime,
+  model and CPU. The clocks only tick while the panel is on screen.
 - **Sensors**: CPU and SSD temperature, how much of the SSD's rated life is
   left, and each fan's speed. A thermometer turns amber when its part runs warm
   and red near throttling (80/95 °C for a CPU, 60/70 °C for an NVMe drive); the
@@ -505,6 +507,7 @@ and its remembered position is discarded.
 | [shell.qml](shell.qml) | Entry point; one dock per screen |
 | [Dock.qml](Dock.qml) | The panel: layer-shell window, list, drag-reorder wiring, auto-hide, tooltip |
 | [DockIcon.qml](DockIcon.qml) | One cell's visuals — highlight, icon, hover zoom, running dots |
+| [AnalogClock.qml](AnalogClock.qml) | The wall clock at the top of the stats panel |
 | [StatsPanel.qml](StatsPanel.qml) | What's on the stats card — the four rings and the process lists |
 | [SystemStats.qml](SystemStats.qml) | The readings behind it, from `/proc` and `df` |
 | [Tasks.qml](Tasks.qml) | What's running, via Plasma's libtaskmanager; raise and new-instance |

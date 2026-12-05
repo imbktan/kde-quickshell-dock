@@ -99,9 +99,9 @@ Singleton {
     // processes while it's on screen. Display only: the pointer passes
     // straight through it.
     readonly property bool statsPanel: true
-    readonly property int statsWidth: 870       // card width, sidebar included
+    readonly property int statsWidth: 890       // card width, sidebar included
     // The sidebar on the left, with the machine's details and its sensors.
-    readonly property int statsSideWidth: 280
+    readonly property int statsSideWidth: 300
     // Between the card and the headroom above the dock, which the tooltip
     // and the new-instance button need to themselves.
     readonly property int statsGap: 8
@@ -167,4 +167,5 @@ Singleton {
     readonly property color statsTextSecondary: "#c4c8d0"   // details and process names
     readonly property color statsTextMuted: "#8b919c"       // labels and headings
     readonly property color statsIcon: "#aeb4bf"            // heading icons
+    readonly property color statsSecondHand: "#e5484d"      // the clock's second hand
 }

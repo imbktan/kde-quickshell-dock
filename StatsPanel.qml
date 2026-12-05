@@ -1,3 +1,4 @@
+import Quickshell
 import QtQuick
 import QtQuick.Shapes
 
@@ -231,15 +232,73 @@ Item {
         width: Config.statsSideWidth
         spacing: 10
 
-        // The machine itself: its name, then what it runs and what it is.
+        // The machine itself: its name with today's date and a clock beside
+        // it, then what it runs and what it is.
         Column {
             width: parent.width
             spacing: 8
 
-            Heading {
+            Item {
                 width: parent.width
-                icon: root.icons.computer
-                title: SystemStats.hostName
+                height: Math.max(today.implicitHeight, clockFace.height)
+
+                Column {
+                    id: today
+
+                    anchors.left: parent.left
+                    anchors.right: clockFace.left
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 6
+
+                    Heading {
+                        width: parent.width
+                        icon: root.icons.computer
+                        title: SystemStats.hostName
+                    }
+
+                    // The date and the time to the minute; the clock beside
+                    // them keeps its own seconds.
+                    SystemClock {
+                        id: calendar
+                        enabled: SystemStats.active
+                        precision: SystemClock.Minutes
+                    }
+
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: calendar.date.toLocaleDateString(Qt.locale(), "dddd")
+                        color: Config.statsTextSecondary
+                        font.pixelSize: Config.statsFontSize
+                    }
+
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: calendar.date.toLocaleDateString(Qt.locale(), "d MMMM yyyy")
+                        color: Config.statsTextMuted
+                        font.pixelSize: Config.statsFontSize - 1
+                    }
+
+                    // In the locale's own short form: 22:05, or 10:05 PM.
+                    Text {
+                        width: parent.width
+                        elide: Text.ElideRight
+                        text: calendar.date.toLocaleTimeString(Qt.locale(), Locale.ShortFormat)
+                        color: Config.statsText
+                        font.pixelSize: Config.statsFontSize + 4
+                        font.weight: Font.DemiBold
+                    }
+                }
+
+                AnalogClock {
+                    id: clockFace
+                    anchors.right: parent.right
+                    width: 140
+                    // Ticks only while some panel is on screen.
+                    running: SystemStats.active
+                }
             }
 
             Column {
