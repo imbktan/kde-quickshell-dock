@@ -550,6 +550,84 @@ PanelWindow {
         }
     }
 
+    // ---- CPU alert --------------------------------------------------------
+
+    // Which of cpuAlertLevels the CPU has passed, or -1 for none.
+    readonly property int cpuLevel: {
+        const levels = Config.cpuAlertLevels;
+        let level = -1;
+        for (let i = 0; i < levels.length; i++)
+            if (SystemStats.cpu >= levels[i]) level = i;
+        return level;
+    }
+
+    // A bar and the reading at the right-hand end of the sliver while the dock
+    // is tucked away and the CPU is busy: the bar, then "CPU: 86%", both in
+    // the level's colour. They sit outside `body`, so they don't fade with the
+    // plate -- they're the one thing on the sliver meant to catch the eye --
+    // and come in as the dock leaves, since the panel says the same thing
+    // while the dock is out.
+    Row {
+        id: cpuAlert
+
+        readonly property int level: Math.max(0, dock.cpuLevel)
+        readonly property color tint: Config.cpuAlertColors[level]
+            ?? Config.cpuAlertColors[Config.cpuAlertColors.length - 1]
+
+        visible: Config.cpuAlert && dock.cpuLevel >= 0 && opacity > 0
+        opacity: dock.slideProgress
+        spacing: 6
+
+        // Right-aligned clear of the rounded corner, and centred in the sliver.
+        x: body.x + dock.plateWidth - Config.radius - width
+        y: dock.height - dock.gap - Config.peekHeight + (Config.peekHeight - height) / 2
+
+        Rectangle {
+            readonly property real fullWidth: Math.min(Config.cpuAlertWidth, dock.plateWidth - Config.radius * 2)
+
+            anchors.verticalCenter: parent.verticalCenter
+            width: fullWidth * (cpuAlert.level + 1) / Config.cpuAlertLevels.length
+            height: Config.cpuAlertHeight
+            radius: height / 2
+            color: cpuAlert.tint
+
+            Behavior on width {
+                NumberAnimation { duration: 300; easing.type: Easing.OutCubic }
+            }
+            Behavior on color {
+                ColorAnimation { duration: 300 }
+            }
+        }
+
+        AlertLabel {
+            text: "CPU: " + Math.round(SystemStats.cpu * 100) + "%"
+            tint: cpuAlert.tint
+        }
+    }
+
+    // Text as tall as the sliver allows, on a dark pill of its own so it reads
+    // over whatever window shows through the faded plate.
+    component AlertLabel: Rectangle {
+        id: alertLabel
+
+        property alias text: alertText.text
+        property color tint
+
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        width: alertText.implicitWidth + 8
+        height: Config.peekHeight - 1
+        radius: height / 2
+        color: Config.indicatorBackground
+
+        Text {
+            id: alertText
+            anchors.centerIn: parent
+            color: alertLabel.tint
+            font.pixelSize: Math.max(8, Config.peekHeight - 3)
+            font.weight: Font.Bold
+        }
+    }
+
     // Holds the icon currently being dragged, above the list but below the
     // tooltip. Empty the rest of the time.
     Item {

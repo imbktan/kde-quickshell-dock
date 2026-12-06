@@ -123,6 +123,16 @@ Singleton {
     readonly property real statsWarning: 0.75
     readonly property real statsCritical: 0.9
 
+    // ---- CPU alert ----
+    // A bar in the sliver while the dock is tucked away and the CPU is busy.
+    // It appears past the first level, and at each level takes the matching
+    // colour and grows another step, so its length tells the level too.
+    readonly property bool cpuAlert: true
+    readonly property var cpuAlertLevels: [0.7, 0.8, 0.9]
+    readonly property var cpuAlertColors: ["#fab219", "#ec835a", "#d03b3b"]
+    readonly property int cpuAlertWidth: 140     // at the top level
+    readonly property int cpuAlertHeight: 4
+
     // ---- Appearance ----
     // Background colour and its opacity, kept separate so you can tune
     // translucency without hand-editing hex alpha.

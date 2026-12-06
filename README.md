@@ -116,6 +116,9 @@ magnification, and:
 | `statsTopCount` | How many processes each list shows |
 | `statsGroupProcesses` | Add up processes that share a name into one row |
 | `statsWarning` / `statsCritical` | Shares past which the rings turn amber, then red |
+| `cpuAlert` | Show a label and bar on the collapsed dock while the CPU is busy |
+| `cpuAlertLevels` / `cpuAlertColors` | CPU shares at which the alert appears and steps up, and its colour at each |
+| `cpuAlertWidth` / `cpuAlertHeight` | The bar's size at the top level |
 
 Quickshell hot-reloads on save, so edits apply immediately.
 
@@ -149,6 +152,23 @@ took real debugging:
 
 `revealGrace` is belt-and-braces on top: a brief window after revealing in which
 a momentary "nothing hovered" is ignored rather than starting the hide timer.
+
+## CPU alert
+
+While the dock is tucked away, a short bar at the right-hand end of the
+sliver shows when the CPU is busy, with the reading itself beside it:
+"CPU: 86%". It's amber past 70%, orange past 80% and red past 90%
+(`cpuAlertLevels`, `cpuAlertColors`), and the bar grows a step at each level,
+a third of its length, then two thirds, then all of it. The reading sits on a
+small dark pill, the same backing the running-app dots use, so it reads over
+whatever window shows through the faded sliver.
+
+The rest of the sliver fades to `peekOpacity`, but the alert doesn't: it lives
+outside the plate's container, since it's the one thing on the sliver meant to
+catch the eye. It fades in as the dock leaves and out as it returns, riding the
+same `slideProgress`, because the stats panel's CPU ring says the same thing
+while the dock is out. It follows each CPU reading, taken every
+`statsInterval`, and those carry on even with the stats panel turned off.
 
 ## Running applications
 

@@ -53,7 +53,7 @@ Singleton {
     // ---- sampling ---------------------------------------------------------
 
     Timer {
-        running: Config.statsPanel
+        running: Config.statsPanel || Config.cpuAlert
         repeat: true
         triggeredOnStart: true
         interval: Config.statsInterval
