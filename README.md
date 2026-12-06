@@ -156,12 +156,20 @@ a momentary "nothing hovered" is ignored rather than starting the hide timer.
 ## CPU alert
 
 While the dock is tucked away, a short bar at the right-hand end of the
-sliver shows when the CPU is busy, with the reading itself beside it:
-"CPU: 86%". It's amber past 70%, orange past 80% and red past 90%
-(`cpuAlertLevels`, `cpuAlertColors`), and the bar grows a step at each level,
-a third of its length, then two thirds, then all of it. The reading sits on a
-small dark pill, the same backing the running-app dots use, so it reads over
-whatever window shows through the faded sliver.
+sliver shows when the CPU is busy, with the busiest process on its left and
+the reading itself on its right: "chrome 45%", the bar, "CPU: 86%". It's
+amber past 70%, orange past 80% and red past 90% (`cpuAlertLevels`,
+`cpuAlertColors`), and the bar grows a step at each level, a third of its
+length, then two thirds, then all of it. The busiest process carries its app's
+icon when it has one, and its name stays in plain text, since it says what
+rather than how bad. The labels sit on small dark pills, the same backing the
+running-app dots use, so they read over whatever window shows through the
+faded sliver.
+
+Naming the busiest process takes the process scan, which otherwise only runs
+while the stats panel is out. So it also runs while the alert is up, starting
+with the same quick pair of scans the panel gets on coming into view. That
+costs nothing while the CPU is calm, and only runs once it's already busy.
 
 The rest of the sliver fades to `peekOpacity`, but the alert doesn't: it lives
 outside the plate's container, since it's the one thing on the sliver meant to

@@ -561,12 +561,12 @@ PanelWindow {
         return level;
     }
 
-    // A bar and the reading at the right-hand end of the sliver while the dock
-    // is tucked away and the CPU is busy: the bar, then "CPU: 86%", both in
-    // the level's colour. They sit outside `body`, so they don't fade with the
-    // plate -- they're the one thing on the sliver meant to catch the eye --
-    // and come in as the dock leaves, since the panel says the same thing
-    // while the dock is out.
+    // The busiest process, a bar and the reading at the right-hand end of the
+    // sliver while the dock is tucked away and the CPU is busy: "chrome 45%",
+    // the bar, then "CPU: 86%", the last two in the level's colour. They sit
+    // outside `body`, so they don't fade with the plate -- they're the one
+    // thing on the sliver meant to catch the eye -- and come in as the dock
+    // leaves, since the panel says the same thing while the dock is out.
     Row {
         id: cpuAlert
 
@@ -581,6 +581,18 @@ PanelWindow {
         // Right-aligned clear of the rounded corner, and centred in the sliver.
         x: body.x + dock.plateWidth - Config.radius - width
         y: dock.height - dock.gap - Config.peekHeight + (Config.peekHeight - height) / 2
+
+        // Whatever is using the most CPU, by the same reckoning as the panel's
+        // Top CPU list. Its name is in plain text rather than the alert's
+        // colour: it says what, the bar and the reading say how bad.
+        AlertLabel {
+            readonly property var busiest: SystemStats.topCpu[0] ?? null
+
+            visible: busiest !== null
+            icon: busiest ? IconResolver.forProcess(busiest.name) : ""
+            text: busiest ? busiest.name + " " + Math.round(busiest.value * 100) + "%" : ""
+            tint: Config.statsText
+        }
 
         Rectangle {
             readonly property real fullWidth: Math.min(Config.cpuAlertWidth, dock.plateWidth - Config.radius * 2)
@@ -607,24 +619,45 @@ PanelWindow {
 
     // Text as tall as the sliver allows, on a dark pill of its own so it reads
     // over whatever window shows through the faded plate.
+    // An app icon can go before the text, when there is one.
     component AlertLabel: Rectangle {
         id: alertLabel
 
         property alias text: alertText.text
         property color tint
+        property string icon
 
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        width: alertText.implicitWidth + 8
+        width: alertContent.implicitWidth + 8
         height: Config.peekHeight - 1
         radius: height / 2
         color: Config.indicatorBackground
 
-        Text {
-            id: alertText
+        Row {
+            id: alertContent
+
             anchors.centerIn: parent
-            color: alertLabel.tint
-            font.pixelSize: Math.max(8, Config.peekHeight - 3)
-            font.weight: Font.Bold
+            spacing: 3
+
+            Image {
+                visible: alertLabel.icon !== "" && status !== Image.Error
+                anchors.verticalCenter: parent.verticalCenter
+                width: alertLabel.height - 2
+                height: width
+                sourceSize.width: width
+                sourceSize.height: height
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                source: alertLabel.icon
+            }
+
+            Text {
+                id: alertText
+                anchors.verticalCenter: parent.verticalCenter
+                color: alertLabel.tint
+                font.pixelSize: Math.max(8, Config.peekHeight - 3)
+                font.weight: Font.Bold
+            }
         }
     }
 

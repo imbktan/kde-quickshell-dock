@@ -50,6 +50,10 @@ Singleton {
     property int viewers: 0
     readonly property bool active: viewers > 0
 
+    // The collapsed dock's CPU alert is up, and names the busiest process --
+    // so the process scan runs then too, panel or no panel.
+    readonly property bool alerting: Config.cpuAlert && cpu >= Config.cpuAlertLevels[0]
+
     // ---- sampling ---------------------------------------------------------
 
     Timer {
@@ -64,12 +68,20 @@ Singleton {
             netdev.reload();
             wireless.reload();
             diskstats.reload();
+            if (root.active || root.alerting) root.scan();
             if (root.active) {
-                root.scan();
                 if (!sensors.running) sensors.running = true;
                 if (!power.running) power.running = true;
             }
         }
+    }
+
+    // The alert should name a culprit as soon as it appears, so it takes the
+    // same quick pair of scans as the panel coming into view.
+    onAlertingChanged: {
+        if (!alerting || active) return;
+        root.scan();
+        followUp.restart();
     }
 
     // Ranking by CPU needs two scans to compare, so on coming into view take one
