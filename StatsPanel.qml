@@ -53,7 +53,20 @@ Item {
         // A dial with its needle.
         gauge: "M4.5 17a8 8 0 1 1 15 0 M12 16l3.5-4.5 M12 16h.01",
         // A battery and its terminal.
-        battery: "M5 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z M22 11v2"
+        battery: "M5 7h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z M22 11v2",
+        // A plug, for the ports column.
+        plug: "M9 3v5 M15 3v5 M7 8h10v4a5 5 0 0 1-10 0Z M12 17v4",
+        // A globe: open to every network.
+        globe: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18Z M3 12h18"
+            + " M12 3c2.5 2.5 3.5 5.5 3.5 9s-1 6.5-3.5 9c-2.5-2.5-3.5-5.5-3.5-9s1-6.5 3.5-9Z",
+        // A padlock: this machine only.
+        lock: "M7 11V8a5 5 0 0 1 10 0v3 M5 11h14v9H5Z",
+        // A shield, for VPNs.
+        shield: "M12 3l8 3v6c0 4.5-3.5 7.5-8 9-4.5-1.5-8-4.5-8-9V6Z",
+        // A box, for containers and virtual networks.
+        box: "M12 3l8 4.5v9L12 21l-8-4.5v-9Z M4 7.5l8 4.5 8-4.5 M12 12v9",
+        // Three linked nodes, for any other network.
+        network: "M9 3h6v5H9Z M4 16h6v5H4Z M14 16h6v5h-6Z M12 8v4 M7 16v-2h10v2"
     })
 
     // The battery section's lines: what the battery is doing, the power
@@ -75,16 +88,34 @@ Item {
         return rows;
     }
 
+    // The kernel, with the newest there is beside it: "7.0.0-48 → 7.0.0-50
+    // · update" in the warning colour when the package manager has one that
+    // isn't installed, "· restart" when it's installed and waiting, and a
+    // quiet "· latest" when this is it. With a version beside it, the
+    // flavour both share, "-generic", is left off to keep to one line.
+    readonly property var kernelFact: {
+        const kernel = SystemStats.kernel;
+        const latest = SystemStats.kernelLatest;
+        const action = SystemStats.kernelAction;
+        const bare = version => version.replace(/^(\d+\.\d+\.\d+-\d+)-.*$/, "$1");
+        if (action !== "")
+            return { key: "Kernel", value: bare(kernel), note: " → " + bare(latest) + " · " + action,
+                     noteColor: Config.statsWarningColor };
+        return { key: "Kernel", value: kernel, note: latest !== "" ? " · latest" : "",
+                 noteColor: Config.statsTextMuted };
+    }
+
     // What the machine runs and what it is, two to a row. Anything that
     // couldn't be found is left out rather than shown blank.
     readonly property var systemInfo: [
         { key: "OS", value: SystemStats.osName },
-        { key: "Kernel", value: SystemStats.kernel },
+        root.kernelFact,
         { key: "Desktop", value: SystemStats.desktop },
         { key: "Uptime", value: root.duration(SystemStats.uptime) },
         { key: "Model", value: SystemStats.model },
         { key: "CPU", value: SystemStats.cpuModel
-              + (SystemStats.cpuThreads > 0 ? " · " + SystemStats.cpuThreads + " threads" : "") }
+              + (SystemStats.cpuThreads > 0 ? " · " + SystemStats.cpuThreads + " threads" : "") },
+        { key: "Profile", value: root.profileName(SystemStats.powerProfile) }
     ].filter(fact => fact.value !== "")
 
     // The sidebar's sensor readings, in order: CPU and SSD temperature, how
@@ -151,6 +182,85 @@ Item {
     }
 
     function celsius(degrees) { return Math.round(degrees) + " °C"; }
+
+    // What a group of ports is reachable from, in words.
+    function reachName(group) {
+        const key = group.key;
+        return key === "all" ? "All interfaces"
+             : key === "lo" ? "This machine only"
+             : /^wl/.test(key) ? "Wi-Fi"
+             : /^(en|eth)/.test(key) ? "Ethernet"
+             : /^tailscale/.test(key) ? "Tailscale"
+             : /^(wg|tun)/.test(key) ? "VPN"
+             : key === "docker0" ? "Docker"
+             : /^br-/.test(key) ? "Docker network"
+             : /^veth/.test(key) ? "Container"
+             : /^(virbr|vmnet)/.test(key) ? "Virtual network"
+             : key;
+    }
+
+    function reachIcon(group) {
+        const key = group.key;
+        return key === "all" ? root.icons.globe
+             : key === "lo" ? root.icons.lock
+             : /^wl/.test(key) ? root.icons.wifi
+             : /^(tailscale|wg|tun)/.test(key) ? root.icons.shield
+             : /^(docker|br-|veth|virbr|vmnet)/.test(key) ? root.icons.box
+             : root.icons.network;
+    }
+
+    // What the best-known ports are for. Kept to a short list on purpose: the
+    // system's own service list names thousands of high ports, and the random
+    // ones programs pick for themselves would pick up names they have nothing
+    // to do with.
+    readonly property var portNames: ({
+        22: "SSH", 25: "SMTP", 53: "DNS", 67: "DHCP", 68: "DHCP", 80: "HTTP",
+        123: "NTP", 137: "NetBIOS", 138: "NetBIOS", 139: "Samba", 443: "HTTPS",
+        445: "Samba", 546: "DHCPv6", 547: "DHCPv6", 631: "printing", 902: "VMware",
+        1716: "KDE Connect", 1900: "SSDP", 3306: "MySQL", 3389: "RDP",
+        5173: "Vite", 5353: "mDNS", 5355: "LLMNR", 5432: "PostgreSQL", 5900: "VNC",
+        6379: "Redis", 8384: "Syncthing", 9222: "remote debugging", 11434: "Ollama",
+        22000: "Syncthing", 27017: "MongoDB", 41641: "Tailscale", 51820: "WireGuard"
+    })
+
+    // What a program's random UDP ports are for, where it's known, to name
+    // the tag they fold into below.
+    readonly property var randomPortUses: ({ kdeconnectd: "discovery" })
+
+    // A program's ports, a protocol at a time, each port with the name of
+    // what it's for where it's a known one -- a container's by its port in
+    // the container: [{ proto, ports: [{ port, name, more }] }].
+    //
+    // A bound UDP socket counts as listening even when it's only there to
+    // send from, so a program asking something of every network -- KDE
+    // Connect looking for phones, a socket per interface -- can turn up with
+    // a dozen of the random ports the kernel hands out. Past three, those
+    // fold into one tag that says how many: "+14 discovery".
+    function portItems(row) {
+        const low = SystemStats.randomPorts[0];
+        const high = SystemStats.randomPorts[1];
+        function items(proto, ports) {
+            const all = ports.map(port => ({
+                port: port,
+                name: root.portNames[port] ?? root.portNames[row.inside[proto + "/" + port]] ?? "",
+                more: 0
+            }));
+            const random = all.filter(item => item.name === "" && item.port >= low && item.port <= high);
+            if (proto !== "udp" || random.length < 4) return all;
+            return all.filter(item => random.indexOf(item) < 0)
+                .concat({ port: 0, name: root.randomPortUses[row.name] ?? "random", more: random.length });
+        }
+        return [{ proto: "tcp", ports: items("tcp", row.tcp) }, { proto: "udp", ports: items("udp", row.udp) }]
+            .filter(group => group.ports.length > 0);
+    }
+
+    // "power-saver" -> "Power saver", and the kernel's own spellings
+    // ("low-power", "balanced-performance") likewise into words.
+    function profileName(profile) {
+        if (profile === "low-power") return "Power saver";
+        const words = profile.replace(/-/g, " ");
+        return words.charAt(0).toUpperCase() + words.slice(1);
+    }
 
     // "2 h 15 min left", "Charging · 40 min to full", and so on. The time is
     // the energy still to go over the power flowing now, so it's only shown
@@ -315,6 +425,8 @@ Item {
                         keyWidth: factKey.advanceWidth + 12
                         key: modelData.key
                         value: modelData.value
+                        note: modelData.note ?? ""
+                        noteColor: modelData.noteColor ?? Config.statsTextMuted
                     }
                 }
             }
@@ -423,6 +535,7 @@ Item {
         x: side.x + side.width + 25
         y: Config.statsPadding
         width: root.width - x - Config.statsPadding
+            - (Config.statsPorts ? Config.statsPortsWidth + 25 : 0)
         spacing: 10
 
         // CPU, memory, swap and disk as rings with the percentage in the middle,
@@ -611,6 +724,103 @@ Item {
                 title: "Top memory"
                 entries: SystemStats.topMemory
                 format: root.bytes
+            }
+        }
+    }
+
+    Divider {
+        visible: Config.statsPorts
+        x: column.x + column.width + 12
+        y: Config.statsPadding
+        height: root.contentHeight
+    }
+
+    // Listening ports, grouped by where they can be reached from. Held to the
+    // other columns' height rather than stretching the card, so on a machine
+    // listening on a great deal the list is cut off at the bottom -- fading
+    // out there, so it reads as going on rather than ending mid-line.
+    Item {
+        id: portsColumn
+
+        visible: Config.statsPorts
+        x: column.x + column.width + 25
+        y: Config.statsPadding
+        width: Config.statsPortsWidth
+        height: root.contentHeight
+        clip: true
+
+        Rectangle {
+            z: 1
+            visible: portsList.implicitHeight > portsColumn.height
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: 40
+            gradient: Gradient {
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 1; color: Config.statsBackground }
+            }
+        }
+
+        Column {
+            id: portsList
+
+            width: parent.width
+            spacing: 8
+
+            Heading {
+                width: parent.width
+                icon: root.icons.plug
+                title: "Listening ports"
+            }
+
+            Repeater {
+                model: SystemStats.portGroups
+
+                Column {
+                    id: portGroup
+
+                    required property var modelData
+                    required property int index
+
+                    width: parent.width
+                    spacing: 3
+
+                    // A hairline between interfaces, with the same room below
+                    // it as above.
+                    Item {
+                        visible: portGroup.index > 0
+                        width: parent.width
+                        height: 6
+
+                        Divider {
+                            width: parent.width
+                            height: 1
+                        }
+                    }
+
+                    Subheading {
+                        width: parent.width
+                        icon: root.reachIcon(portGroup.modelData)
+                        title: root.reachName(portGroup.modelData)
+                        note: portGroup.modelData.address || portGroup.modelData.iface
+                    }
+
+                    Repeater {
+                        model: portGroup.modelData.rows
+
+                        PortLine {
+                            required property var modelData
+
+                            width: portGroup.width
+                            name: modelData.project || modelData.name || "system"
+                            icon: modelData.name !== "" ? IconResolver.forProcess(modelData.name) : ""
+                            fallbackIcon: root.icons.process
+                            owned: modelData.owned
+                            protocols: root.portItems(modelData)
+                        }
+                    }
+
+                }
             }
         }
     }
@@ -909,13 +1119,17 @@ Item {
     }
 
     // A fact about the machine: its name, then its value, which is cut short
-    // with an ellipsis rather than running into the next column.
+    // with an ellipsis rather than running into the next column -- and right
+    // after it an optional note in a colour of its own, which the value gives
+    // way to.
     component Fact: Item {
         id: fact
 
         property real keyWidth
         property string key
         property string value
+        property string note
+        property color noteColor: Config.statsTextMuted
 
         implicitHeight: factValue.implicitHeight
 
@@ -929,10 +1143,18 @@ Item {
         Text {
             id: factValue
             x: fact.keyWidth
-            width: fact.width - fact.keyWidth
+            width: Math.min(implicitWidth, fact.width - fact.keyWidth - factNote.width)
             elide: Text.ElideRight
             text: fact.value
             color: Config.statsTextSecondary
+            font.pixelSize: Config.statsFontSize - 1
+        }
+
+        Text {
+            id: factNote
+            x: factValue.x + factValue.width
+            text: fact.note
+            color: fact.noteColor
             font.pixelSize: Config.statsFontSize - 1
         }
     }
@@ -974,6 +1196,198 @@ Item {
             font.pixelSize: Config.statsFontSize
             font.weight: Font.DemiBold
             font.features: ({ "tnum": 1 })
+        }
+    }
+
+    // A group's heading inside a section: bold like a section's own but a
+    // size smaller, with an optional note on the right.
+    component Subheading: Item {
+        id: subheading
+
+        property string icon
+        property string title
+        property string note
+
+        implicitHeight: subheadingTitle.implicitHeight
+
+        Icon {
+            id: subheadingIcon
+            width: Config.statsFontSize
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            glyph: subheading.icon
+        }
+
+        Text {
+            id: subheadingTitle
+            anchors.left: subheadingIcon.right
+            anchors.leftMargin: 6
+            anchors.right: subheadingNote.left
+            anchors.rightMargin: 8
+            elide: Text.ElideRight
+            text: subheading.title
+            color: Config.statsTextSecondary
+            font.pixelSize: Config.statsFontSize - 1
+            font.weight: Font.DemiBold
+        }
+
+        Text {
+            id: subheadingNote
+            anchors.right: parent.right
+            anchors.baseline: subheadingTitle.baseline
+            text: subheading.note
+            color: Config.statsTextMuted
+            font.pixelSize: Config.statsFontSize - 2
+        }
+    }
+
+    // One program's ports: its icon and its name on the left -- or, for a dev
+    // server, its project's folder -- and beside it a line per protocol, the
+    // ports flowing onto more lines as far as they take, each known one
+    // tagged with what it's for. Anything that isn't yours -- services,
+    // containers -- is dimmer, and a socket nothing could put a name to is
+    // "system". The line sits in under its group's title, as far as the
+    // Subheading's icon and gap, so the groups read as headings over what
+    // they hold.
+    component PortLine: Item {
+        id: portLine
+
+        property string name
+        property string icon
+        property string fallbackIcon
+        property bool owned
+        property var protocols: []
+
+        readonly property real indent: Config.statsFontSize + 6
+        readonly property real nameWidth: Math.round(width * 0.425)
+
+        implicitHeight: Math.max(portName.implicitHeight, portProtocols.implicitHeight)
+
+        // The app the program belongs to, when one can be found.
+        Item {
+            id: portIcon
+
+            x: portLine.indent
+            anchors.verticalCenter: portName.verticalCenter
+            width: Config.statsFontSize
+            height: width
+
+            Image {
+                id: portImage
+                anchors.fill: parent
+                sourceSize.width: width
+                sourceSize.height: height
+                asynchronous: true
+                fillMode: Image.PreserveAspectFit
+                source: portLine.icon
+            }
+
+            // Daemons, containers and the like have no app, so they get the
+            // same console glyph as in the process lists.
+            Icon {
+                anchors.fill: parent
+                visible: portLine.icon === "" || portImage.status === Image.Error
+                glyph: portLine.fallbackIcon
+            }
+        }
+
+        Text {
+            id: portName
+            x: portIcon.x + portIcon.width + 6
+            width: portLine.nameWidth - x
+            elide: Text.ElideRight
+            text: portLine.name
+            color: portLine.owned ? Config.statsTextSecondary : Config.statsTextMuted
+            font.pixelSize: Config.statsFontSize - 2
+        }
+
+        Column {
+            id: portProtocols
+
+            x: portLine.nameWidth + 6
+            width: portLine.width - x
+            spacing: 2
+
+            Repeater {
+                model: portLine.protocols
+
+                Item {
+                    id: protocolLine
+
+                    required property var modelData
+
+                    width: portProtocols.width
+                    height: Math.max(protocolName.implicitHeight, portFlow.implicitHeight)
+
+                    Text {
+                        id: protocolName
+                        text: protocolLine.modelData.proto
+                        color: Config.statsTextMuted
+                        font.pixelSize: Config.statsFontSize - 3
+                    }
+
+                    Flow {
+                        id: portFlow
+
+                        x: 25
+                        width: parent.width - x
+                        spacing: 3
+
+                        Repeater {
+                            model: protocolLine.modelData.ports
+
+                            PortTag {
+                                required property var modelData
+
+                                port: modelData.port
+                                name: modelData.name
+                                more: modelData.more
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // A port as a tag. A well-known one is tinted with the accent and says
+    // what it's for -- "1716 KDE Connect" -- so the ones that mean something
+    // stand out from the plain numbers around them. Given more, it stands for
+    // that many ports at once instead -- "+14 discovery" -- and stays plain.
+    component PortTag: Rectangle {
+        id: portTag
+
+        property int port
+        property string name
+        property int more: 0
+
+        width: portTagContent.implicitWidth + 8
+        height: portTagContent.implicitHeight + 2
+        radius: height / 2
+        color: name !== "" && more === 0 ? Config.statsTagBackground : Config.statsPortBackground
+
+        Row {
+            id: portTagContent
+
+            anchors.centerIn: parent
+            spacing: 4
+
+            Text {
+                anchors.verticalCenter: parent.verticalCenter
+                text: portTag.more > 0 ? "+" + portTag.more : portTag.port
+                color: Config.statsText
+                font.pixelSize: Config.statsFontSize - 3
+                font.features: ({ "tnum": 1 })
+            }
+
+            Text {
+                visible: portTag.name !== ""
+                anchors.verticalCenter: parent.verticalCenter
+                text: portTag.name
+                color: portTag.more > 0 ? Config.statsTextMuted : Config.statsTagText
+                font.pixelSize: Config.statsFontSize - 3
+                font.weight: portTag.more > 0 ? Font.Normal : Font.DemiBold
+            }
         }
     }
 

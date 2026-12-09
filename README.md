@@ -106,6 +106,7 @@ magnification, and:
 | `newInstanceSize` / `newInstanceGap` | Button diameter, and its distance from the dock plate |
 | `statsPanel` | Show the stats panel above the dock |
 | `statsWidth` / `statsSideWidth` | Panel width, and how much of it the sidebar takes |
+| `statsPorts` / `statsPortsWidth` | Show the listening-ports column, and its width |
 | `statsGap` | Space between the panel and the headroom above the dock |
 | `statsFontSize` | Panel text size; the percentages are drawn one size up, the icons two |
 | `statsBackgroundOpacity` | How solid the panel's card is, separately from the dock's `backgroundOpacity` |
@@ -262,12 +263,17 @@ the whole thing away the moment you left the icon.
 
 ## Stats panel
 
-A card floating above the dock, centred over it, in two columns. The
+A card floating above the dock, centred over it, in three columns. The
 sidebar on the left has what the machine is and how its hardware is faring:
 
 - **The machine**: its name with the day, date and time (in the locale's own
   format) and an analog clock beside it, then OS, kernel, desktop, uptime,
-  model and CPU. The clocks only tick while the panel is on screen.
+  model, CPU and the power profile. The clocks only tick while the panel is
+  on screen. The kernel says whether it's the newest there is for its
+  flavour: a quiet `· latest` when it is, and otherwise, in amber, the newer
+  version and what it takes -- `7.0.0-48 → 7.0.0-50 · update` when the
+  package manager has one that isn't installed, `· restart` when it's
+  installed and only waiting for one.
 - **Sensors**: CPU and SSD temperature, how much of the SSD's rated life is
   left, and each fan's speed. A thermometer turns amber when its part runs warm
   and red near throttling (80/95 °C for a CPU, 60/70 °C for an NVMe drive); the
@@ -298,6 +304,43 @@ The live readings fill the column beside it:
 - **Top CPU** and **Top memory**: the `statsTopCount` processes using the most
   of each, with the icon of the app each belongs to.
 
+The column on the right lists **listening ports**, grouped by where they can
+be reached from: "All interfaces" first, since those are open to any network
+the machine is on; then each interface a socket is bound to (Wi-Fi, Ethernet,
+Tailscale and other VPNs, Docker networks), with its address on the heading;
+and "This machine only" last. Within a group, set in under its title, there's a
+line per program with its app's icon -- found as for the process lists below,
+and like them a console glyph where there's no app: your
+own first, named by process; then, dimmer, what root or another user runs,
+named by the systemd service it runs under -- `tailscaled`, `cups`,
+`systemd-resolved`, `containerd`. A port Docker publishes goes by its
+container's name, `jamframe-db`, and is tagged for the port it stands in for
+inside, so `5434` reads as `5434 PostgreSQL`. Only a socket nothing can put a
+name to shows as "system". A dev server -- Node, Python, Ruby and other
+runtimes -- goes by the folder it was started in rather than by its runtime,
+so two Node servers read as `jamframe-app` and `certseal-website` rather than
+merging into one "node".
+
+Every port is listed as a tag, a line per protocol, flowing onto more lines as
+far as it takes; IPv4 and IPv6 sockets on one port count once. Well-known
+ports are tinted and say what they're for -- `53 DNS`, `631 printing`,
+`1716 KDE Connect`, `9222 remote debugging` -- from a short list kept in
+`StatsPanel.portNames`. It's short on purpose: the system's own
+`/etc/services` names thousands of high ports, and the random ones programs
+pick for themselves would turn up labelled as things they have nothing to do
+with.
+
+A UDP socket shows as listening as soon as it's bound, even when it's only
+there to send from, so a program asking something of every network -- KDE
+Connect looking for phones, with a socket per interface -- can turn up with a
+dozen random ports from the kernel's range for them. When a program has more
+than three, they fold into one tag saying how many, `+14 discovery`, named
+from `StatsPanel.randomPortUses` where it's known and `random` otherwise. A
+few stay listed, since they can matter: Tailscale's tunnel takes a random
+port of its own. The column is held to the others' height rather than stretching
+the card, so on a machine listening on a great deal the list is cut off at the
+bottom, where it fades out to show there's more.
+
 The charts' scales follow the recent peak, with a floor: 25% for CPU, so
 ordinary load has some shape without a few percent turning into a spike, and
 64 KiB/s for network and disk, so the trickle of background traffic on an
@@ -313,9 +356,12 @@ least certain: the desktop entry's id, its program's file name, its
 `StartupWMClass`, then the last part of a dotted, dashed or snap-style id
 (`org.kde.spectacle`, `google-chrome`, `discord_discord`). It doesn't match
 anywhere in the id, because Chrome's web-app shortcuts are all
-`chrome-<app>-Default` and `chrome` would land on one of those. Anything with no
-app — system daemons, kernel threads, command-line tools — gets a plain console
-glyph.
+`chrome-<app>-Default` and `chrome` would land on one of those. A daemon is
+often its app's name and a "d", so with nothing else found `kdeconnectd` tries
+`kdeconnect` and `bluetoothd` `bluetooth` -- through the surer matches and the
+icon theme only, since by suffix `kded` would land on `usb-creator-kde`.
+Anything with no app — system daemons, kernel threads, command-line tools — gets
+a plain console glyph.
 
 Each heading carries a small line icon. They're SVG path data in
 [StatsPanel.qml](StatsPanel.qml) rather than icon-theme lookups, since a theme
@@ -360,6 +406,12 @@ a Plasma desktop already runs, so there's nothing extra to install.
   time, since the numbering changes between boots: `coretemp` (or `k10temp` on
   AMD) for the CPU package, `nvme` for the SSD, and any driver with fans except
   the generic ACPI one, which mostly reports 0 beside the real readings.
+- The power profile is power-profiles-daemon's, what Plasma's own power menu
+  sets, asked over D-Bus under its current name
+  (`org.freedesktop.UPower.PowerProfiles`) or its older one
+  (`net.hadess.PowerProfiles`). Without it, the kernel's ACPI
+  `platform_profile` stands in. It's read with the batteries, so a change
+  shows within one interval while the panel is out.
 - Batteries come from `/sys/class/power_supply`, which lists mains adapters,
   the system's batteries, and battery-powered devices (marked with scope
   `Device`). Some batteries report energy (µWh) and others charge (µAh) times
@@ -376,8 +428,22 @@ a Plasma desktop already runs, so there's nothing extra to install.
   other way round), the CPU from `/proc/cpuinfo` with the vendor, trademarks
   and clock speed trimmed off, and the Plasma version from `plasmashell
   --version`. Uptime comes from `/proc/uptime` every interval.
-- Disk usage and SMART are read on reveal and then every 30 s while the panel
-  is out, and so is the network's name. The sensors and batteries are read
+- The newest kernel is checked each time the panel comes out, on Debian and
+  Ubuntu: the installed kernels of the running one's flavour from
+  `dpkg-query`, and the one each package that tracks the flavour
+  (`linux-image-generic`, say) would bring in from `apt-cache depends`. That's
+  only as fresh as apt's lists, which the system refreshes daily on its own;
+  no root needed. Elsewhere the row shows the running kernel alone.
+- Listening ports come from `ss -tulnpe`, with `ip addr` to tell which
+  interface each address belongs to, and `/proc/<pid>/cwd` for the folder a
+  dev server was started in. Without root, `ss` names only your own
+  processes, but `-e` gives every socket's cgroup, and with it the systemd
+  unit it was opened in, which is where service names come from. Where a
+  socket is Docker's, `docker ps` (given 2 s) says which container publishes
+  the port; without access to Docker those read as "docker". The random
+  port range is `/proc/sys/net/ipv4/ip_local_port_range`.
+- Disk usage, SMART and listening ports are read on reveal and then every
+  30 s while the panel is out, and so is the network's name. The sensors and batteries are read
   every interval, but only while the panel is out.
 - The process lists come from scanning every `/proc/<pid>/stat` and `statm`.
   That's the expensive part (several hundred files), so it **only runs while a

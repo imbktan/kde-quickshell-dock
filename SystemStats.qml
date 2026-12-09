@@ -92,6 +92,7 @@ Singleton {
         followUp.restart();
         sensors.running = true;
         power.running = true;
+        kernelCheck.running = true;
         root.refreshSlow();
     }
 
@@ -113,6 +114,7 @@ Singleton {
     function refreshSlow() {
         disk.running = true;
         smart.running = true;
+        ports.running = true;
         if (root.netInterface !== "") wifi.running = true;
     }
 
@@ -223,6 +225,72 @@ Singleton {
                 root.desktop = name + (name && session ? " (" + session.charAt(0).toUpperCase() + session.slice(1) + ")" : "");
             }
         }
+    }
+
+    // The newest kernel there is for this one's flavour (generic, lowlatency,
+    // amd64...), in the same form as `kernel`, and what it takes to be running
+    // it: "" when this is it, "restart" when it's installed already, and
+    // "update" when the package manager has it but it isn't. kernelLatest is
+    // "" where that can't be told -- no dpkg and apt, or no package keeping
+    // this flavour up to date.
+    property string kernelLatest: ""
+    property string kernelAction: ""
+
+    // The kernels of this flavour that are installed, and the one each
+    // package that tracks the flavour (linux-image-generic, say, or
+    // linux-image-generic-hwe-26.04) would bring in -- as far as apt's
+    // lists say, which the system refreshes daily on its own.
+    readonly property string kernelScript:
+        "k=$(uname -r); flavour=${k#*-*-}\n"
+        + "echo \"running $k\"\n"
+        + "dpkg-query -W -f='${db:Status-Abbrev} ${Package}\\n' 'linux-image-*' 2>/dev/null | awk '$1 == \"ii\" {print $2}' |\n"
+        + "while read -r p; do\n"
+        + "  case $p in\n"
+        + "    linux-image-[0-9]*-\"$flavour\") echo \"have ${p#linux-image-}\" ;;\n"
+        + "    linux-image-\"$flavour\"|linux-image-\"$flavour\"-*)\n"
+        + "      apt-cache depends \"$p\" 2>/dev/null | grep -o \"linux-image-[0-9][^ >]*-$flavour\" | sed 's/^linux-image-/offer /' ;;\n"
+        + "  esac\n"
+        + "done\n"
+
+    Process {
+        id: kernelCheck
+        command: ["sh", "-c", root.kernelScript]
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                let running = "", installed = "", offered = "";
+                const newer = (version, than) => than === "" || root.compareVersions(version, than) > 0;
+                for (const line of this.text.split("\n")) {
+                    const f = line.split(" ");
+                    if (f.length < 2) continue;
+                    if (f[0] === "running") running = f[1];
+                    else if (f[0] === "have" && newer(f[1], installed)) installed = f[1];
+                    else if (f[0] === "offer" && newer(f[1], offered)) offered = f[1];
+                }
+                if (running === "") return;
+
+                let newest = running;
+                if (installed !== "" && newer(installed, newest)) newest = installed;
+                if (offered !== "" && newer(offered, newest)) newest = offered;
+                const behind = root.compareVersions(newest, running) > 0;
+                root.kernelLatest = offered !== "" || behind ? newest : "";
+                root.kernelAction = !behind ? ""
+                    : installed !== "" && root.compareVersions(installed, newest) >= 0 ? "restart"
+                    : "update";
+            }
+        }
+    }
+
+    // Kernel versions, "7.0.0-48-generic", compared number by number: below
+    // zero when a is older, above when it's newer.
+    function compareVersions(a, b) {
+        const x = a.match(/\d+/g) ?? [];
+        const y = b.match(/\d+/g) ?? [];
+        for (let i = 0; i < Math.max(x.length, y.length); i++) {
+            const difference = (parseInt(x[i]) || 0) - (parseInt(y[i]) || 0);
+            if (difference !== 0) return difference;
+        }
+        return 0;
     }
 
     // "13th Gen Intel(R) Core(TM) i7-1370P" -> "Core i7-1370P", and
@@ -464,6 +532,11 @@ Singleton {
     // own: [{ kind, name, state }].
     property var peripherals: []
 
+    // The power profile -- "power-saver", "balanced", "performance", or ""
+    // when nothing manages one. Read with the batteries, since it's the same
+    // kind of setting and changes about as often.
+    property string powerProfile: ""
+
     // power_supply describes every source the kernel knows: mains adapters,
     // the system's batteries, and battery-powered devices, which mark
     // themselves with scope "Device". Several of the files are optional, so
@@ -488,6 +561,15 @@ Singleton {
         + '      fi ;;\n'
         + '  esac\n'
         + 'done 2>/dev/null\n'
+        // The profile as power-profiles-daemon has it -- what Plasma's own
+        // menu sets -- under its current D-Bus name or its older one, else the
+        // kernel's ACPI platform profile, which it drives on most laptops.
+        + 'p=$(busctl --system get-property org.freedesktop.UPower.PowerProfiles \\\n'
+        + '      /org/freedesktop/UPower/PowerProfiles org.freedesktop.UPower.PowerProfiles ActiveProfile 2>/dev/null \\\n'
+        + '   || busctl --system get-property net.hadess.PowerProfiles \\\n'
+        + '      /net/hadess/PowerProfiles net.hadess.PowerProfiles ActiveProfile 2>/dev/null)\n'
+        + 'if [ -n "$p" ]; then echo "profile $p"\n'
+        + 'else read -r v < /sys/firmware/acpi/platform_profile 2>/dev/null && echo "profile s \\"$v\\""; fi\n'
 
     Process {
         id: power
@@ -502,10 +584,14 @@ Singleton {
         const batteries = ({});
         const peripherals = [];
         let mains = false;
+        let profile = "";
 
         for (const line of text.split("\n")) {
             const parts = line.split(" ");
-            if (parts[0] === "ac") {
+            if (parts[0] === "profile") {
+                // busctl's form: s "balanced"
+                profile = parts.slice(2).join(" ").replace(/"/g, "");
+            } else if (parts[0] === "ac") {
                 mains = mains || parts[1] === "1";
             } else if (parts[0] === "bat" && parts.length >= 4) {
                 if (!batteries[parts[1]]) batteries[parts[1]] = ({});
@@ -558,6 +644,7 @@ Singleton {
         root.batteryDesign = design;
         root.batteryCycles = cycles;
         root.peripherals = peripherals;
+        root.powerProfile = profile;
     }
 
     // ---- SSD health -------------------------------------------------------
@@ -593,6 +680,199 @@ Singleton {
                 }
             }
         }
+    }
+
+    // ---- listening ports --------------------------------------------------
+
+    // Every port something is listening on, grouped by where it can be
+    // reached from: [{ key, iface, address, rows }], where key is "all" for
+    // every interface at once, "lo" for this machine only, or an interface's
+    // name; and each row is { name, project, owned, tcp: [ports],
+    // udp: [ports], inside } for one program. owned is whether it's one of
+    // your own processes, which ss names directly; anything run by root or
+    // another user goes by the systemd service it runs under, a Docker
+    // container by its own name, and name is "" where neither says. project
+    // is the folder a language runtime (node, python...) was started in, so
+    // two dev servers stay two lines rather than one "node". inside maps a
+    // container's published port, "tcp/5434", to its port in the container.
+    property var portGroups: []
+
+    // The ports the kernel hands out to a socket that asks for any port at
+    // all, as [first, last].
+    property var randomPorts: [32768, 60999]
+
+    // Programs that run someone else's code, where the program's own name
+    // says little and the folder it was started in says a lot.
+    readonly property var runtimes: [
+        "node", "deno", "bun", "python", "python3", "ruby", "php", "java", "dotnet", "beam.smp"
+    ]
+
+    // The interfaces' addresses, to tell which one a socket is bound to; the
+    // listening sockets themselves, with the process where it's ours and the
+    // cgroup it was opened in either way, which ss shows without root; the
+    // folder each process we own was started in; the kernel's random port
+    // range; and, where Docker has sockets open, which container publishes
+    // which port.
+    readonly property string portsScript:
+        "ip -o addr show 2>/dev/null | awk '{print \"addr\", $2, $4}'\n"
+        + "sockets=$(ss -H -tulnpe 2>/dev/null)\n"
+        + "printf '%s\\n' \"$sockets\" | awk '{rest = \"\"; for (i = 7; i <= NF; i++) rest = rest \" \" $i; print \"sock\", $1, $5 rest}'\n"
+        + "for pid in $(printf '%s\\n' \"$sockets\" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do\n"
+        + "  echo \"cwd $pid $(readlink /proc/$pid/cwd 2>/dev/null)\"\n"
+        + "done\n"
+        // Not dash's read: it reads a byte at a time, and this file ends
+        // after the first.
+        + "awk '{print \"range\", $1, $2}' /proc/sys/net/ipv4/ip_local_port_range 2>/dev/null\n"
+        + "case $sockets in *docker*)\n"
+        + "  timeout 2 docker ps --no-trunc --format 'ctr {{.ID}} {{.Names}} {{.Ports}}' 2>/dev/null ;;\n"
+        + "esac\n"
+
+    Process {
+        id: ports
+        command: ["sh", "-c", root.portsScript]
+
+        stdout: StdioCollector {
+            onStreamFinished: root.readPorts(this.text)
+        }
+    }
+
+    function readPorts(text) {
+        const owners = ({});                      // address -> interface
+        const ipv4 = ({});                        // interface -> its IPv4 address
+        const folders = ({});                     // pid -> working directory
+        const containers = ({});                  // container ID -> its name
+        const published = ({});                   // "tcp/5434" -> { name, inside }
+        const groups = ({});
+
+        for (const line of text.split("\n")) {
+            const f = line.split(" ");
+            if (f[0] === "cwd" && f.length >= 3) {
+                folders[f[1]] = f.slice(2).join(" ");
+            } else if (f[0] === "addr" && f.length >= 3) {
+                const address = f[2].split("/")[0];
+                owners[address] = f[1];
+                if (address.indexOf(":") < 0 && !ipv4[f[1]]) ipv4[f[1]] = address;
+            } else if (f[0] === "range" && f.length >= 3) {
+                const range = [parseInt(f[1]), parseInt(f[2])];
+                if (!range.some(isNaN)) root.randomPorts = range;
+            } else if (f[0] === "ctr" && f.length >= 3) {
+                containers[f[1]] = f[2];
+                // "127.0.0.1:5434->5432/tcp, [::]:8000-8001->8000-8001/tcp"
+                const mapping = /:(\d+)(?:-(\d+))?->(\d+)(?:-\d+)?\/(\w+)/g;
+                const ports = f.slice(3).join(" ");
+                let m;
+                while ((m = mapping.exec(ports)) !== null) {
+                    const first = parseInt(m[1]);
+                    const last = m[2] ? parseInt(m[2]) : first;
+                    for (let port = first; port <= last; port++)
+                        published[m[4] + "/" + port] = { name: f[2], inside: parseInt(m[3]) + port - first };
+                }
+            }
+        }
+
+        // Whose a socket is when ss can't name the process, from the systemd
+        // unit it was opened in: tailscaled from snap.tailscale.tailscaled.service,
+        // cups from cups.service, and a container -- or the docker-proxy
+        // standing in for its published port -- by the container's name.
+        function serviceOf(cgroup, proto, port) {
+            const container = cgroup.match(/docker[-\/]([0-9a-f]{64})/);
+            if (container) return containers[container[1]] ?? "container";
+            const unit = cgroup.slice(cgroup.lastIndexOf("/") + 1);
+            if (unit === "init.scope") return "systemd";
+            if (!unit.endsWith(".service")) return "";
+            if (unit === "docker.service") return published[proto + "/" + port]?.name ?? "docker";
+            // Without an instance's "@..."; a snap's units are snap.<snap>.<app>.
+            const name = unit.slice(0, -".service".length).split("@")[0];
+            return name.startsWith("snap.") ? name.slice(name.lastIndexOf(".") + 1) : name;
+        }
+
+        // A runtime's project is the last part of its folder -- unless it was
+        // started from home or the root, which says nothing about a project.
+        const home = Quickshell.env("HOME") ?? "";
+        function projectOf(name, pid) {
+            const folder = folders[pid] ?? "";
+            if (root.runtimes.indexOf(name) < 0 || folder === "" || folder === "/" || folder === home)
+                return "";
+            return folder.slice(folder.lastIndexOf("/") + 1);
+        }
+
+        for (const line of text.split("\n")) {
+            const f = line.split(" ");
+            if (f[0] !== "sock" || f.length < 3) continue;
+
+            const proto = f[1];
+            const local = f[2];
+            const colon = local.lastIndexOf(":");
+            const port = parseInt(local.slice(colon + 1));
+            if (colon < 0 || isNaN(port)) continue;
+
+            // "0.0.0.0", "*", "[::1]", "127.0.0.53%lo", "[fe80::...]%wlp0s20f3"
+            let host = local.slice(0, colon);
+            let scope = "";
+            const percent = host.indexOf("%");
+            if (percent >= 0) {
+                scope = host.slice(percent + 1);
+                host = host.slice(0, percent);
+            }
+            host = host.replace(/^\[|\]$/g, "");
+
+            const key = host === "0.0.0.0" || host === "*" || host === "::" ? "all"
+                : scope === "lo" || host.startsWith("127.") || host === "::1" ? "lo"
+                : scope || owners[host] || host;
+
+            const iface = key === "all" || key === "lo" ? "" : key;
+            const group = groups[key] ?? (groups[key] = {
+                key: key,
+                iface: iface,
+                // The heading shows the interface's IPv4 address where it has one.
+                address: ipv4[iface] ?? "",
+                rows: ({})
+            });
+
+            // ss gives the process's kernel name, so Node's "MainThread"
+            // gets the same renaming as in the process lists.
+            const rest = f.slice(3).join(" ");
+            const owner = rest.match(/users:\(\("([^"]+)",pid=(\d+)/);
+            const cgroup = rest.match(/cgroup:(\S+)/)?.[1] ?? "";
+            const name = owner ? (root.renamed[owner[1]] ?? owner[1]) : serviceOf(cgroup, proto, port);
+            const project = owner ? projectOf(name, owner[2]) : "";
+            const rowKey = [owner !== null, name, project].join("|");
+            const row = group.rows[rowKey] ?? (group.rows[rowKey] = {
+                name: name, project: project, owned: owner !== null, tcp: [], udp: [], inside: ({})
+            });
+            const list = proto === "tcp" ? row.tcp : row.udp;
+            // IPv4 and IPv6 sockets on one port are one port as far as anyone
+            // reading this is concerned.
+            if (list.indexOf(port) < 0) list.push(port);
+
+            const target = owner ? undefined : published[proto + "/" + port];
+            if (target && target.name === name) row.inside[proto + "/" + port] = target.inside;
+        }
+
+        // Open to the network first, then real interfaces, VPNs, containers,
+        // and what only this machine can reach last.
+        const rank = g => g.key === "all" ? 0
+            : g.key === "lo" ? 5
+            : /^(wl|en|eth)/.test(g.key) ? 1
+            : /^(tailscale|wg|tun)/.test(g.key) ? 2
+            : /^(docker|br-|veth|virbr|vmnet)/.test(g.key) ? 4
+            : 3;
+
+        root.portGroups = Object.values(groups)
+            .map(g => {
+                const rows = Object.values(g.rows);
+                for (const row of rows) {
+                    row.tcp.sort((a, b) => a - b);
+                    row.udp.sort((a, b) => a - b);
+                }
+                // Your own programs by name, then services and containers,
+                // then whatever nothing could put a name to.
+                const order = row => row.owned ? 0 : row.name !== "" ? 1 : 2;
+                const label = row => row.project || row.name;
+                rows.sort((a, b) => order(a) - order(b) || label(a).localeCompare(label(b)));
+                return { key: g.key, iface: g.iface, address: g.address, rows: rows };
+            })
+            .sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key));
     }
 
     // ---- disk usage -------------------------------------------------------

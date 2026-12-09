@@ -99,9 +99,13 @@ Singleton {
     // processes while it's on screen. Display only: the pointer passes
     // straight through it.
     readonly property bool statsPanel: true
-    readonly property int statsWidth: 890       // card width, sidebar included
+    readonly property int statsWidth: 1260      // card width, every column included
     // The sidebar on the left, with the machine's details and its sensors.
-    readonly property int statsSideWidth: 300
+    readonly property int statsSideWidth: 320
+    // A column on the right listing every port something is listening on,
+    // grouped by where it can be reached from.
+    readonly property bool statsPorts: true
+    readonly property int statsPortsWidth: 320
     // Between the card and the headroom above the dock, which the tooltip
     // and the new-instance button need to themselves.
     readonly property int statsGap: 8
@@ -115,7 +119,7 @@ Singleton {
     // Interface for the download/upload row. Empty picks the first wireless
     // one; name another (enp3s0, say) to watch wired traffic instead.
     readonly property string statsNetInterface: ""
-    readonly property int statsTopCount: 5      // processes per list
+    readonly property int statsTopCount: 7      // processes per list
     // Add up processes that share a name -- every chrome or code helper into
     // one row -- rather than listing each one separately.
     readonly property bool statsGroupProcesses: true
@@ -177,5 +181,10 @@ Singleton {
     readonly property color statsTextSecondary: "#c4c8d0"   // details and process names
     readonly property color statsTextMuted: "#8b919c"       // labels and headings
     readonly property color statsIcon: "#aeb4bf"            // heading icons
+    // Port tags: well-known ports in the accent, faded, with a light tint of
+    // it for their name; every other port on a plain one.
+    readonly property color statsTagBackground: Qt.rgba(statsAccent.r, statsAccent.g, statsAccent.b, 0.2)
+    readonly property color statsTagText: "#9ec5f4"
+    readonly property color statsPortBackground: Qt.rgba(1, 1, 1, 0.07)
     readonly property color statsSecondHand: "#e5484d"      // the clock's second hand
 }

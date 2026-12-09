@@ -147,7 +147,17 @@ Singleton {
 
         // With no entry the theme may still carry an icon by that name, as
         // it does for some command-line tools.
-        const url = entry ? (root.candidates(entry)[0] ?? "") : root.themed(key);
+        let url = entry ? (root.candidates(entry)[0] ?? "") : root.themed(key);
+
+        // A daemon is often its app's name and a "d" -- kdeconnectd,
+        // bluetoothd -- so try the app's. Only the surer matches, though: by
+        // suffix, kded would land on usb-creator-kde.
+        if (url === "" && key.length > 2 && key.endsWith("d")) {
+            const app = key.slice(0, -1);
+            const daemon = index.exact[app] ?? index.exec[app] ?? index.wmClass[app] ?? null;
+            url = daemon ? (root.candidates(daemon)[0] ?? "") : root.themed(app);
+        }
+
         index.cache[key] = url;
         return url;
     }
