@@ -198,8 +198,21 @@ minimized window is unminimized first — `requestActivate` on its own leaves it
 minimized.
 
 That leaves no way to *deliberately* open another window, which is what the **+**
-button above the icon is for. It appears on hover over a running app and calls
-`requestNewInstance`, which runs the launcher afresh.
+button above the icon is for. It appears on hover over a running app and runs
+the app's own "new window" desktop action when the `.desktop` file has one
+(`new-window`, `NewWindow` or `new-empty-window`). Single-instance apps need
+it: a second `code` just hands over to the VS Code already running, which only
+focuses its existing window, while the action runs `code --new-window`. Apps
+without such an action are simply started again.
+
+**Launched apps don't inherit the dock's editor environment.** Start the dock
+from a VS Code terminal or task and it inherits `ELECTRON_RUN_AS_NODE=1`, which
+makes every Electron app it launches — VS Code, Discord, Slack — run as bare
+Node.js and exit without a window. `CHROME_DESKTOP` leaks too and makes
+Chromium-based apps claim VS Code's desktop file. So the dock launches through
+`Launcher.qml`, which unsets those and VS Code's `VSCODE_*` variables, instead of
+`DesktopEntry.execute()` or `requestNewInstance`, both of which pass the dock's
+environment straight through.
 
 ### Why not `ToplevelManager`
 

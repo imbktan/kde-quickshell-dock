@@ -95,12 +95,43 @@ Singleton {
 
     // Opens another window even though the app is already running -- the whole
     // point of the button above the icon.
-    function launchNew(key) {
+    //
+    // Re-running the app's main command isn't enough for single-instance apps:
+    // a second `code` just hands over to the VS Code that's already running,
+    // which focuses the window it has. Such apps ship a desktop action for
+    // exactly this case (`code --new-window`), so use that when there is one,
+    // and otherwise start the app afresh.
+    //
+    // Both go through Launcher rather than the entry's own execute() or the
+    // task manager's requestNewInstance, which would hand the app the dock's
+    // environment unfiltered (see Launcher for why that breaks Electron apps).
+    // requestNewInstance is left only for a cell with no entry to run.
+    function launchNew(key, entry) {
+        const action = root.newWindowAction(entry);
+        if (action) return Launcher.run(action);
+        if (entry) return Launcher.run(entry);
+
         const index = root.windowIndex(key);
         if (!index) return false;
 
         tasks.requestNewInstance(index);
         return true;
+    }
+
+    // The entry's "open a new window" desktop action, if it has one. Vendors
+    // spell the id differently -- new-window (Chrome, Firefox, Sublime),
+    // NewWindow (Konsole), new-empty-window (VS Code) -- so compare with case
+    // and punctuation stripped. Exact matches only: new-private-window opens
+    // something else, and a bare "Window" is Spectacle's window screenshot.
+    function newWindowAction(entry) {
+        const actions = entry ? entry.actions : null;
+        if (!actions) return null;
+
+        for (let i = 0; i < actions.length; i++) {
+            const id = String(actions[i].id ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+            if (id === "newwindow" || id === "newemptywindow") return actions[i];
+        }
+        return null;
     }
 
     // A group parent is a synthetic row standing in for its children, so

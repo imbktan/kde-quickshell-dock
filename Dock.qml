@@ -521,7 +521,7 @@ PanelWindow {
                     onClicked: {
                         if (didDrag) return;
                         if (Config.raiseRunning && cell.running && Tasks.activate(cell.taskKey)) return;
-                        if (cell.entry) cell.entry.execute();
+                        if (cell.entry) Launcher.run(cell.entry);
                     }
                 }
             }
@@ -712,7 +712,7 @@ PanelWindow {
             // disabled MouseArea lets clicks through to whatever is behind.
             enabled: dock.launchShown
 
-            onClicked: if (launcher.cell) Tasks.launchNew(launcher.cell.taskKey);
+            onClicked: if (launcher.cell) Tasks.launchNew(launcher.cell.taskKey, launcher.cell.entry);
         }
 
         Rectangle {
